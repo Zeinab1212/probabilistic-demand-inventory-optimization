@@ -1,10 +1,55 @@
-# Demand uncertainty and inventory decisions
+# When is extra inventory worth the cost?
 
-A reproducible research portfolio project that links time-series forecasts to inventory replenishment decisions. The central question is whether explicitly accounting for demand uncertainty improves operational outcomes compared with replenishing against a point forecast alone.
+A retailer can fill more orders by carrying extra stock. How expensive must a missed sale be before that buffer pays for itself?
 
-This is an AI-assisted portfolio prototype, developed for study and review. All included results are based on simulated demand, not proprietary data or historical business performance.
+Using **20 products from UCI Online Retail**, I compare a point target, a fixed 90th percentile and a percentile chosen on earlier sales. The sales observations are real. Replenishment, shortages and costs are simulated. This is an AI-assisted learning project. AI generated the implementation and helped with the analysis.
 
-## Results at a glance
+![Percentage change in cost as the lost-sale penalty increases](retail_cost.png)
+
+*Weekly seasonal naïve forecast, three-day delivery, 56 test days. Below zero means lower simulated cost than ordering up to the point forecast.*
+
+## What changed the decision?
+
+For the weekly baseline, a fixed 90th percentile cost **50.9% more** than the point target when each lost unit cost 2. At a penalty of 12, the same policy cost **32.1% less**. The increase in stock was substantial.
+
+| Target at penalty 12 | Cost units | Units served | Mean stock per SKU |
+|---|---:|---:|---:|
+| Point | 307,235 | 68.5% | 101.7 |
+| Fixed 90th percentile | 208,663 | 88.8% | 285.4 |
+| Validation choice, 75th percentile | 233,742 | 80.5% | 170.9 |
+
+The 75th percentile narrowly beat the 90th in validation (172,311 vs 174,066), then lost by 25,079 in testing. A single validation window gave a fragile choice. Repeated seasonal splits would help assess stability.
+
+## Experimental design
+
+- **Sales panel.** [Chen, D. (2015). Online Retail. UCI](https://doi.org/10.24432/C5BW33), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [derived panel](retail_daily.csv) aggregates paid, positive quantities on six-digit invoices across countries, retaining five-digit numeric product codes. Exclude the last partial day. Fill missing sales days with zero. No customer fields are included.
+- **Split.** From 1 December 2010 through 18 August 2011, select the 20 products with the most positive sales days. Validate 19 August–13 October 2011. Test 14 October–8 December 2011. This favors active products. Recorded sales may understate demand during stockouts.
+- **Forecast.** StatsForecast weekly seasonal naïve and trailing 7- and 28-day means. Update each day using prior sales. Add the latest 120 completed forecast error paths to the current path, clip negatives at zero and sum over delivery time plus one review day.
+- **Decision.** For each model and cost scenario, minimize total validation cost over a common percentile for all products (50, 75, 90, 95 or 98). Freeze it for testing. This is a finite policy search. It does not solve a multistage stochastic program.
+- **Simulation.** Compare delivery times of 1, 3 and 5 days and lost-unit penalties of 2, 6, 12 and 24. Charge 0.35 per unit held overnight and 3 per order. Reset each period to the preceding 28-day average times the protection period, rounded up, with no open orders. Ignore terminal pipeline value. The full sales stream stays observable.
+- **Uncertainty.** [108 comparisons](retail_metrics.csv) include test cost differences vs the corresponding point policy and 95% percentile intervals from 5,000 paired resamples of eight complete weeks. Resampling keeps the products together. With only eight weeks and possible seasonal drift these intervals are exploratory and conditional on the fitted policies.
+
+## Reproduce the retail study
+
+Use Python 3.11 from the repository root. The panel is included. To rebuild it separately, install openpyxl 3.1.5, download the [UCI archive](https://archive.ics.uci.edu/static/public/352/online+retail.zip) and run `python prepare_retail.py path/to/retail.zip`.
+
+```bash
+python -m pip install -e .
+python -m unittest discover -s tests -v
+python -m unittest test_retail -v
+python retail_study.py
+python plot_retail.py
+```
+
+[Policy search](retail_study.py) · [Inventory simulator](src/supply_decisions/inventory.py) · [Panel creation](prepare_retail.py)
+
+---
+
+## Companion experiment on synthetic demand
+
+The following example isolates forecast calibration under controlled conditions. It uses a separate simulated dataset and includes AutoETS.
+
+### Results at a glance
 
 ![Simulated cost and fill-rate comparison](results/decision_comparison.png)
 
@@ -30,7 +75,7 @@ Both coverage values are below the nominal 90% level. This suggests imperfect ca
 
 ![Example rolling forecast](results/forecast_example.png)
 
-## Approach
+### Approach
 
 1. **Generate demand:** four discrete SKU demand series with weekly seasonality, trend, random shocks and one intermittent series. Seed 42 and 280 daily observations per SKU are the default. A user-supplied CSV is also supported.
 2. **Forecast:** [Nixtla's StatsForecast](https://github.com/Nixtla/statsforecast) supplies the SeasonalNaive benchmark and AutoETS. Each origin fits only observations available before that origin.
@@ -38,7 +83,7 @@ Both coverage values are below the nominal 90% level. This suggests imperfect ca
 4. **Compare inventory decisions:** daily periodic review, deterministic lead time, and lost sales. Compare each model's summed point forecast against an empirical 0.90 quantile target, with identical initial stock and holdout demand.
 5. **Evaluate:** use rolling-origin MAE, pinball loss and interval coverage for forecasting; use holding cost, lost-sales cost, ordering cost, average stock and fill rate for the downstream decision.
 
-### Replenishment policy
+#### Replenishment policy
 
 With lead time L and a one-day review interval, the protection period is L + 1 days. At each review, receipts scheduled for that day are added to stock. The new order is
 
@@ -51,14 +96,14 @@ The order arrives after L days; the day's demand is then served from stock on ha
 
 The targets are heuristics rather than a solved dynamic program. The holding cost is 0.35 per end-of-day unit, lost sales cost 12 per unit, and ordering cost 3 per positive order. Currency units are illustrative. No business costs or demand values were taken from prior employers.
 
-### Leakage controls
+#### Leakage controls
 
 - Each point forecast at time t uses only demand before t.
 - Calibration paths may enter the residual pool only after their full protection period has been observed; no future holdout observations are used to set a decision.
 - Forecast scoring excludes origins that cannot be evaluated against a complete realized protection-period window.
 - Every policy faces identical underlying demand and starting stock. Full demand is assumed observable in this simulation, even when sales are lost.
 
-## Run locally
+### Run locally
 
 Requires Python 3.10+.
 
@@ -93,7 +138,7 @@ Supply a CSV with the columns `sku,date,demand` (nonnegative daily integer quant
 supply-decisions --csv my_daily_demand.csv --test-days 56 --output results/custom
 ```
 
-## Repository layout
+### Synthetic experiment files
 
 ```text
 src/supply_decisions/
@@ -114,7 +159,7 @@ results/
   forecast_example.png
 ```
 
-## Limitations and extensions
+### Limitations and extensions
 
 - Results from synthetic demand cannot establish expected savings on real operations. Validate on a suitably licensed public or independently shareable dataset and on more demand regimes before operational use.
 - The model is single-echelon, has deterministic lead times, assumes uncensored demand, and ignores supply capacities, purchase costs, multi-location transfers and terminal pipeline value.
