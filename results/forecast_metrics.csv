@@ -1,0 +1,3 @@
+model,lead_time_mae,quantile_pinball,empirical_coverage,evaluated_origins
+auto_ets,13.183151,4.097701,0.867925,212
+seasonal_naive,17.867925,4.797642,0.844340,212

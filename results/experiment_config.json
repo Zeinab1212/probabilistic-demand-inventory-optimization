@@ -1,0 +1,16 @@
+{
+  "test_days": 56,
+  "protection_period_days": 4,
+  "target_quantile": 0.9,
+  "inventory_config": {
+    "lead_time": 3,
+    "holding_cost": 0.35,
+    "lost_sale_cost": 12,
+    "order_cost": 3
+  },
+  "n_skus": 4,
+  "models": [
+    "seasonal_naive",
+    "auto_ets"
+  ]
+}
